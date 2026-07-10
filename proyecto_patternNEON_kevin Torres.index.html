@@ -1,0 +1,1296 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pattern NEON // Rhythm Engine</title>
+    <style>
+        :root {
+            --bg-dark: #05050a;
+            --neon-cyan: #00f3ff;
+            --neon-magenta: #ff0055;
+            --neon-green: #00ff66;
+            --neon-yellow: #ffe600;
+            --neon-purple: #b026ff;
+            --text-main: #ffffff;
+            --font-engine: 'Segoe UI', -apple-system, Roboto, sans-serif;
+            
+            /* Dynamic RGB Overrides */
+            --glow-primary: var(--neon-cyan);
+            --glow-secondary: var(--neon-magenta);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-dark);
+            font-family: var(--font-engine);
+            color: var(--text-main);
+        }
+
+        /* Ambient Background Matrix */
+        #bg-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        /* Core UI Layers */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.4s cubic-bezier(0.25, 1, 0.5, 1), transform 0.4s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+
+        .hidden {
+            opacity: 0 !important;
+            pointer-events: none !important;
+            transform: scale(0.95);
+        }
+
+        /* Shaking effect on miss */
+        .shake-hit {
+            animation: screenShake 0.15s linear;
+        }
+
+        @keyframes screenShake {
+            0% { transform: translate(2px, 1px) rotate(0deg); }
+            10% { transform: translate(-1px, -2px) rotate(-1deg); }
+            20% { transform: translate(-3px, 0px) rotate(1deg); }
+            30% { transform: translate(0px, 2px) rotate(0deg); }
+            40% { transform: translate(1px, -1px) rotate(1deg); }
+            50% { transform: translate(-1px, 2px) rotate(-1deg); }
+            60% { transform: translate(-3px, 1px) rotate(0deg); }
+            70% { transform: translate(2px, 1px) rotate(-1deg); }
+            80% { transform: translate(-1px, -1px) rotate(1deg); }
+            90% { transform: translate(2px, 2px) rotate(0deg); }
+            100% { transform: translate(1px, -2px) rotate(0deg); }
+        }
+
+        /* Glassmorphism Containers */
+        .glass-panel {
+            background: rgba(10, 10, 20, 0.75);
+            border: 2px solid var(--glow-primary);
+            box-shadow: 0 0 25px rgba(0, 243, 255, 0.2), inset 0 0 15px rgba(0, 243, 255, 0.1);
+            border-radius: 16px;
+            padding: 40px;
+            backdrop-filter: blur(12px);
+            text-align: center;
+            max-width: 500px;
+            width: 90%;
+        }
+
+        h1.title {
+            font-size: 3.5rem;
+            font-weight: 900;
+            letter-spacing: 6px;
+            text-transform: uppercase;
+            margin-bottom: 40px;
+            color: #fff;
+            text-shadow: 0 0 10px var(--glow-primary), 0 0 30px var(--glow-secondary);
+            animation: pulseGlow 2s infinite alternate;
+        }
+
+        @keyframes pulseGlow {
+            0% { text-shadow: 0 0 10px var(--glow-primary), 0 0 20px var(--glow-primary); }
+            100% { text-shadow: 0 0 15px var(--glow-secondary), 0 0 35px var(--glow-secondary); }
+        }
+
+        /* Buttons */
+        .btn {
+            display: block;
+            width: 100%;
+            padding: 16px 32px;
+            margin: 14px 0;
+            background: transparent;
+            border: 2px solid var(--glow-primary);
+            color: #fff;
+            font-size: 1.1rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn::before {
+            content: '';
+            position: absolute;
+            top: 0; left: -100%;
+            width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
+            transition: all 0.4s ease;
+        }
+
+        .btn:hover::before {
+            left: 100%;
+        }
+
+        .btn:hover {
+            background: var(--glow-primary);
+            color: #000;
+            box-shadow: 0 0 20px var(--glow-primary);
+            transform: translateY(-2px);
+        }
+
+        .btn:active {
+            transform: translateY(1px);
+        }
+
+        /* Gameplay Architecture */
+        #game-container {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 5;
+            display: flex;
+            flex-direction: row;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #viewport-canvas {
+            background: rgba(5, 5, 10, 0.85);
+            box-shadow: 0 0 50px rgba(0,0,0,0.8);
+            border-left: 1px solid rgba(255,255,255,0.05);
+            border-right: 1px solid rgba(255,255,255,0.05);
+        }
+
+        /* Live HUD Elements overlaying HTML */
+        .hud-overlay {
+            position: absolute;
+            pointer-events: none;
+            z-index: 6;
+            font-weight: 800;
+        }
+
+        #hud-top-left {
+            top: 25px; left: 25px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .hud-stat {
+            font-size: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: rgba(255,255,255,0.7);
+        }
+
+        .hud-stat span {
+            color: var(--neon-cyan);
+            font-weight: 900;
+        }
+
+        #hud-hp-bar-container {
+            position: absolute;
+            top: 25px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 350px;
+            height: 12px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 6px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.2);
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+
+        #hud-hp-fill {
+            width: 50%;
+            height: 100%;
+            background: linear-gradient(90deg, var(--neon-magenta), var(--neon-green));
+            box-shadow: 0 0 10px var(--neon-green);
+            transition: width 0.05s linear;
+        }
+
+        #fps-display {
+            position: absolute;
+            top: 25px;
+            right: 25px;
+            font-size: 0.9rem;
+            color: var(--neon-yellow);
+            letter-spacing: 1px;
+        }
+
+        /* Config Panel */
+        .options-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            text-align: left;
+            margin-bottom: 25px;
+        }
+
+        .option-item {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .option-item label {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: rgba(255,255,255,0.6);
+        }
+
+        .option-item input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: rgba(255,255,255,0.1);
+            height: 6px;
+            border-radius: 3px;
+            outline: none;
+        }
+
+        .option-item input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--neon-cyan);
+            cursor: pointer;
+            box-shadow: 0 0 8px var(--neon-cyan);
+        }
+
+        .option-item select {
+            background: #101020;
+            border: 1px solid var(--neon-cyan);
+            color: #fff;
+            padding: 8px;
+            border-radius: 4px;
+            outline: none;
+        }
+
+        /* Song Selector Panel */
+        .song-card {
+            background: rgba(255,255,255,0.03);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 8px;
+            padding: 15px;
+            margin: 10px 0;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: left;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .song-card:hover {
+            background: rgba(0, 243, 255, 0.08);
+            border-color: var(--neon-cyan);
+        }
+
+        /* Scoreboard Evaluation */
+        .rank-badge {
+            font-size: 5rem;
+            font-weight: 900;
+            margin: 20px 0;
+            text-shadow: 0 0 20px cubic-bezier(0.1, 1, 0.1, 1);
+            animation: scalePop 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        @keyframes scalePop {
+            0% { transform: scale(0); }
+            100% { transform: scale(1); }
+        }
+
+        .results-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin: 20px 0;
+            text-align: left;
+            font-size: 0.95rem;
+        }
+
+        .results-grid div span {
+            float: right;
+            font-weight: 700;
+            color: var(--neon-cyan);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Global Canvas for Background Vector fields -->
+    <canvas id="bg-canvas"></canvas>
+
+    <!-- MAIN MENU LAYER -->
+    <div id="layer-main-menu" class="ui-layer">
+        <div class="glass-panel">
+            <h1 class="title">Pattern NEON</h1>
+            <button class="btn" onclick="Engine.switchLayer('song-select')">Play</button>
+            <button class="btn" onclick="Engine.switchLayer('options')">Opciones</button>
+            <button class="btn" onclick="window.close();">Salir</button>
+        </div>
+    </div>
+
+    <!-- SONG SELECT LAYER -->
+    <div id="layer-song-select" class="ui-layer hidden">
+        <div class="glass-panel" style="max-width: 600px;">
+            <h1 class="title" style="font-size: 2.2rem;">Canciones</h1>
+            <div id="song-list-container" style="max-height: 300px; overflow-y: auto; margin-bottom: 20px;">
+                <!-- Generated by JS -->
+            </div>
+            <button class="btn" onclick="Engine.switchLayer('main-menu')">Volver</button>
+        </div>
+    </div>
+
+    <!-- OPTIONS LAYER -->
+    <div id="layer-options" class="ui-layer hidden">
+        <div class="glass-panel" style="max-width: 550px;">
+            <h1 class="title" style="font-size: 2.2rem;">Opciones</h1>
+            <div class="options-grid">
+                <div class="option-item">
+                    <label>Volumen General</label>
+                    <input type="range" id="opt-volume" min="0" max="100" value="70" oninput="Engine.updateOptions()">
+                </div>
+                <div class="option-item">
+                    <label>Velocidad / Modo de Juego</label>
+                    <select id="opt-scroll-speed" onchange="Engine.updateOptions()">
+                        <option value="3">Fácil (Lento)</option>
+                        <option value="6" selected>Normal</option>
+                        <option value="10">Rápido</option>
+                        <option value="14">Extremo</option>
+                    </select>
+                </div>
+                <div class="option-item">
+                    <label>Filtro de FPS</label>
+                    <select id="opt-fps-cap" onchange="Engine.updateOptions()">
+                        <option value="60">60 FPS Limitado</option>
+                        <option value="unlimited">Sin Límite (vsync)</option>
+                    </select>
+                </div>
+                <div class="option-item">
+                    <label>Mostrar FPS</label>
+                    <select id="opt-show-fps" onchange="Engine.updateOptions()">
+                        <option value="true">Activado</option>
+                        <option value="false">Desactivado</option>
+                    </select>
+                </div>
+                <div class="option-item" style="grid-column: span 2;">
+                    <label>Paleta de Color Base</label>
+                    <select id="opt-theme-color" onchange="Engine.updateOptions()">
+                        <option value="cyan-magenta">Cyberpunk (Cyan / Magenta)</option>
+                        <option value="green-purple">Toxic (Verde / Púrpura)</option>
+                        <option value="yellow-blue">Subzero (Amarillo / Azul)</option>
+                    </select>
+                </div>
+            </div>
+            <button class="btn" onclick="Engine.toggleFullscreen()">Pantalla Completa</button>
+            <button class="btn" onclick="Engine.switchLayer('main-menu')">Guardar y Volver</button>
+        </div>
+    </div>
+
+    <!-- GAME OVER LAYER -->
+    <div id="layer-game-over" class="ui-layer hidden">
+        <div class="glass-panel">
+            <h1 class="title" style="color: var(--neon-magenta);">Game Over</h1>
+            <p style="margin-bottom: 20px; color: rgba(255,255,255,0.6);">La integridad del sistema ha caído a 0%</p>
+            <button class="btn" onclick="Gameplay.restartSong()">Reiniciar Nivel</button>
+            <button class="btn" onclick="Engine.switchLayer('main-menu')">Menú Principal</button>
+        </div>
+    </div>
+
+    <!-- PAUSE OVERLAY -->
+    <div id="layer-pause" class="ui-layer hidden" style="background: rgba(5,5,10,0.85);">
+        <div class="glass-panel">
+            <h1 class="title" style="color: var(--neon-yellow);">Pausa</h1>
+            <button class="btn" onclick="Gameplay.resumeSong()">Continuar</button>
+            <button class="btn" onclick="Gameplay.restartSong()">Reiniciar</button>
+            <button class="btn" onclick="Gameplay.exitToMenu()">Salir al Menú</button>
+        </div>
+    </div>
+
+    <!-- EVALUATION RESULTS LAYER -->
+    <div id="layer-results" class="ui-layer hidden">
+        <div class="glass-panel">
+            <h1 class="title" style="font-size: 2.2rem;">Resultados</h1>
+            <div id="res-rank" class="rank-badge">S</div>
+            <div class="results-grid">
+                <div>Puntuación Total: <span id="res-score">0</span></div>
+                <div>Precisión global: <span id="res-acc">0%</span></div>
+                <div>Combo Máximo: <span id="res-maxcombo">0</span></div>
+                <div>Perfect Hits: <span id="res-perfect">0</span></div>
+                <div>Great Hits: <span id="res-great">0</span></div>
+                <div>Good Hits: <span id="res-good">0</span></div>
+                <div>Fallos (Miss): <span id="res-miss">0</span></div>
+            </div>
+            <button class="btn" onclick="Engine.switchLayer('song-select')">Continuar</button>
+        </div>
+    </div>
+
+    <!-- MAIN INTERACTIVE GAMEPLAY INTERFACE -->
+    <div id="game-container" class="hidden">
+        <!-- Live HTML Overlays -->
+        <div id="hud-top-left" class="hud-overlay">
+            <div class="hud-stat">Score: <span id="hud-score">00000000</span></div>
+            <div class="hud-stat">Accuracy: <span id="hud-accuracy">100.00%</span></div>
+            <div class="hud-stat">Combo: <span id="hud-combo">0</span></div>
+        </div>
+        
+        <div id="hud-hp-bar-container" class="hud-overlay">
+            <div id="hud-hp-fill"></div>
+        </div>
+
+        <div id="fps-display" class="hud-overlay">FPS: 60</div>
+
+        <!-- Central Canvas Pipeline -->
+        <canvas id="viewport-canvas"></canvas>
+    </div>
+
+    <script>
+        // Track Database Configuration Map
+        // Lane mapping updated: 0 = Izquierda, 1 = Arriba, 2 = Abajo, 3 = Derecha
+        const TRACK_DATABASE = [
+            {
+                id: "cyber-pulse",
+                title: "Cyber Pulse",
+                artist: "Procedural Synth Engine",
+                bpm: 125,
+                length: 45,
+                difficulty: "Normal",
+                notes: [
+                    { beat: 4.0, lane: 0 }, { beat: 5.0, lane: 1 }, { beat: 6.0, lane: 2 }, { beat: 7.0, lane: 3 },
+                    { beat: 8.0, lane: 0 }, { beat: 8.5, lane: 2 }, { beat: 9.0, lane: 1 }, { beat: 9.5, lane: 3 },
+                    { beat: 12.0, lane: 1 }, { beat: 12.0, lane: 2 }, { beat: 14.0, lane: 0 }, { beat: 14.0, lane: 3 },
+                    { beat: 16.0, lane: 0 }, { beat: 17.0, lane: 0 }, { beat: 18.0, lane: 3 }, { beat: 19.0, lane: 3 },
+                    { beat: 20.0, lane: 1 }, { beat: 21.0, lane: 2 }, { beat: 22.0, lane: 1 }, { beat: 22.5, lane: 2 },
+                    { beat: 24.0, lane: 0 }, { beat: 25.0, lane: 1 }, { beat: 26.0, lane: 2 }, { beat: 27.0, lane: 3 },
+                    { beat: 28.0, lane: 0 }, { beat: 28.33, lane: 1 }, { beat: 28.66, lane: 2 }, { beat: 29.0, lane: 3 },
+                    { beat: 32.0, lane: 0 }, { beat: 32.0, lane: 1 }, { beat: 34.0, lane: 2 }, { beat: 34.0, lane: 3 },
+                    { beat: 36.0, lane: 1 }, { beat: 37.0, lane: 2 }, { beat: 38.0, lane: 0 }, { beat: 39.0, lane: 3 },
+                    { beat: 40.0, lane: 0 }, { beat: 41.0, lane: 1 }, { beat: 42.0, lane: 2 }, { beat: 43.0, lane: 3 },
+                    { beat: 44.0, lane: 0 }, { beat: 44.0, lane: 1 }, { beat: 44.0, lane: 2 }, { beat: 44.0, lane: 3 }
+                ]
+            },
+            {
+                id: "neon-overdrive",
+                title: "Neon Overdrive",
+                artist: "Procedural Synth Engine",
+                bpm: 150,
+                length: 50,
+                difficulty: "Hard",
+                notes: [
+                    { beat: 4.0, lane: 0 }, { beat: 4.5, lane: 1 }, { beat: 5.0, lane: 2 }, { beat: 5.5, lane: 3 },
+                    { beat: 6.0, lane: 2 }, { beat: 6.5, lane: 1 }, { beat: 7.0, lane: 0 }, { beat: 8.0, lane: 0 },
+                    { beat: 8.25, lane: 1 }, { beat: 8.5, lane: 2 }, { beat: 8.75, lane: 3 }, { beat: 10.0, lane: 1 },
+                    { beat: 12.0, lane: 0 }, { beat: 12.0, lane: 3 }, { beat: 13.0, lane: 1 }, { beat: 13.0, lane: 2 },
+                    { beat: 15.0, lane: 0 }, { beat: 15.5, lane: 1 }, { beat: 16.0, lane: 2 }, { beat: 16.5, lane: 3 },
+                    { beat: 18.0, lane: 3 }, { beat: 18.5, lane: 2 }, { beat: 19.0, lane: 1 }, { beat: 19.5, lane: 0 },
+                    { beat: 22.0, lane: 0 }, { beat: 22.0, lane: 2 }, { beat: 23.0, lane: 1 }, { beat: 23.0, lane: 3 },
+                    { beat: 25.0, lane: 0 }, { beat: 26.0, lane: 1 }, { beat: 27.0, lane: 2 }, { beat: 28.0, lane: 3 },
+                    { beat: 29.0, lane: 0 }, { beat: 30.0, lane: 1 }, { beat: 31.0, lane: 2 }, { beat: 32.0, lane: 3 },
+                    { beat: 34.0, lane: 1 }, { beat: 34.5, lane: 2 }, { beat: 35.0, lane: 1 }, { beat: 35.5, lane: 2 },
+                    { beat: 38.0, lane: 0 }, { beat: 38.0, lane: 1 }, { beat: 39.0, lane: 2 }, { beat: 39.0, lane: 3 },
+                    { beat: 42.0, lane: 0 }, { beat: 43.0, lane: 1 }, { beat: 44.0, lane: 2 }, { beat: 45.0, lane: 3 },
+                    { beat: 46.0, lane: 0 }, { beat: 46.5, lane: 1 }, { beat: 47.0, lane: 2 }, { beat: 47.5, lane: 3 },
+                    { beat: 48.0, lane: 0 }, { beat: 48.0, lane: 3 }, { beat: 49.0, lane: 1 }, { beat: 49.0, lane: 2 }
+                ]
+            }
+        ];
+
+        // Global Configuration
+        // Mapped to match: Left, Up, Down, Right
+        const Config = {
+            volume: 0.7,
+            scrollSpeed: 6,
+            fpsCap: "60",
+            showFps: true,
+            theme: "cyan-magenta",
+            laneKeys: [
+                ["arrowleft", "a"],
+                ["arrowup", "w"],
+                ["arrowdown", "s"],
+                ["arrowright", "d"]
+            ]
+        };
+
+        // Web Audio Procedural Synth Engine
+        const AudioSynth = {
+            ctx: null,
+            masterGain: null,
+            isPlaying: false,
+            startTime: 0,
+            bpm: 120,
+            scheduledNotes: [],
+
+            init() {
+                if (this.ctx) return;
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                this.masterGain = this.ctx.createGain();
+                this.masterGain.gain.setValueAtTime(Config.volume, this.ctx.currentTime);
+                this.masterGain.connect(this.ctx.destination);
+            },
+
+            setVolume(v) {
+                if (this.masterGain && this.ctx) {
+                    this.masterGain.gain.setValueAtTime(v, this.ctx.currentTime);
+                }
+            },
+
+            playProceduralTrack(track) {
+                this.init();
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+                
+                this.isPlaying = true;
+                this.bpm = track.bpm;
+                this.startTime = this.ctx.currentTime + 0.5;
+                this.scheduledNotes = [...track.notes];
+                
+                const beatDuration = 60 / this.bpm;
+                
+                this.scheduledNotes.forEach(note => {
+                    const noteAudioTime = this.startTime + (note.beat * beatDuration);
+                    const frequencies = [261.63, 329.63, 293.66, 349.23]; // Swapped for mapping consistency
+                    const freq = frequencies[note.lane] || 440;
+
+                    let osc = this.ctx.createOscillator();
+                    let gainNode = this.ctx.createGain();
+                    
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, noteAudioTime);
+                    
+                    gainNode.gain.setValueAtTime(0, noteAudioTime);
+                    gainNode.gain.linearRampToValueAtTime(0.3, noteAudioTime + 0.02);
+                    gainNode.gain.exponentialRampToValueAtTime(0.001, noteAudioTime + 0.25);
+                    
+                    osc.connect(gainNode);
+                    gainNode.connect(this.masterGain);
+                    
+                    osc.start(noteAudioTime);
+                    osc.stop(noteAudioTime + 0.3);
+                });
+
+                // Synthesize metronome beat structure
+                for(let b = 0; b < (track.length * (this.bpm / 60)); b++) {
+                    const metronomeTime = this.startTime + (b * beatDuration);
+                    let osc = this.ctx.createOscillator();
+                    let gainNode = this.ctx.createGain();
+                    
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(b % 4 === 0 ? 70 : 55, metronomeTime);
+                    
+                    gainNode.gain.setValueAtTime(0, metronomeTime);
+                    gainNode.gain.linearRampToValueAtTime(0.2, metronomeTime + 0.01);
+                    gainNode.gain.exponentialRampToValueAtTime(0.001, metronomeTime + 0.15);
+                    
+                    osc.connect(gainNode);
+                    gainNode.connect(this.masterGain);
+                    osc.start(metronomeTime);
+                    osc.stop(metronomeTime + 0.2);
+                }
+            },
+
+            playHitSound() {
+                if(!this.ctx) return;
+                let osc = this.ctx.createOscillator();
+                let gainNode = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(600, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(300, this.ctx.currentTime + 0.08);
+                
+                gainNode.gain.setValueAtTime(0.15, this.ctx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.08);
+                
+                osc.connect(gainNode);
+                gainNode.connect(this.masterGain);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.1);
+            },
+
+            playMissSound() {
+                if(!this.ctx) return;
+                let osc = this.ctx.createOscillator();
+                let gainNode = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(110, this.ctx.currentTime);
+                osc.frequency.linearRampToValueAtTime(60, this.ctx.currentTime + 0.15);
+                
+                gainNode.gain.setValueAtTime(0.2, this.ctx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.16);
+                
+                osc.connect(gainNode);
+                gainNode.connect(this.masterGain);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.2);
+            },
+
+            stopProceduralTrack() {
+                this.isPlaying = false;
+                if(this.ctx) {
+                    this.ctx.close().then(() => {
+                        this.ctx = null;
+                        this.init();
+                    });
+                }
+            },
+
+            getCurrentTrackTime() {
+                if(!this.isPlaying || !this.ctx) return 0;
+                return this.ctx.currentTime - this.startTime;
+            }
+        };
+
+        // Ambient Background Particle Rendering System
+        const BackgroundVFX = {
+            canvas: null,
+            ctx: null,
+            particles: [],
+            hueShift: 0,
+            forcedHueOffset: 0,
+
+            init() {
+                this.canvas = document.getElementById('bg-canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.resize();
+                window.addEventListener('resize', () => this.resize());
+                
+                for(let i=0; i<60; i++) {
+                    this.particles.push({
+                        x: Math.random() * this.canvas.width,
+                        y: Math.random() * this.canvas.height,
+                        radius: Math.random() * 3 + 1,
+                        vx: (Math.random() - 0.5) * 0.4,
+                        vy: Math.random() * -0.6 - 0.2,
+                        alpha: Math.random() * 0.5 + 0.2
+                    });
+                }
+            },
+
+            resize() {
+                this.canvas.width = window.innerWidth;
+                this.canvas.height = window.innerHeight;
+            },
+
+            triggerColorMutation() {
+                this.forcedHueOffset = (this.forcedHueOffset + Math.floor(Math.random() * 180) + 90) % 360;
+            },
+
+            render() {
+                this.hueShift += 0.2;
+                let baseHue = (this.hueShift + this.forcedHueOffset) % 360;
+                
+                let color1 = `hsl(${baseHue}, 70%, 5%)`;
+                let color2 = `hsl(${(baseHue + 80) % 360}, 60%, 2%)`;
+                
+                let grad = this.ctx.createLinearGradient(0, 0, 0, this.canvas.height);
+                grad.addColorStop(0, color1);
+                grad.addColorStop(1, color2);
+                this.ctx.fillStyle = grad;
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+                this.ctx.strokeStyle = `rgba(255, 255, 255, 0.02)`;
+                this.ctx.lineWidth = 1;
+                let gridSize = 80;
+                for(let x=0; x<this.canvas.width; x+=gridSize) {
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(x, 0);
+                    this.ctx.lineTo(x, this.canvas.height);
+                    this.ctx.stroke();
+                }
+                for(let y=0; y<this.canvas.height; y+=gridSize) {
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(0, y);
+                    this.ctx.lineTo(this.canvas.width, y);
+                    this.ctx.stroke();
+                }
+
+                this.particles.forEach(p => {
+                    p.y += p.vy;
+                    p.x += p.vx;
+                    if(p.y < 0) p.y = this.canvas.height;
+                    if(p.x < 0 || p.x > this.canvas.width) p.x = Math.random() * this.canvas.width;
+                    
+                    this.ctx.fillStyle = `hsl(${baseHue}, 90%, 65%, ${p.alpha})`;
+                    this.ctx.beginPath();
+                    this.ctx.arc(p.x, p.y, p.radius, 0, Math.PI*2);
+                    this.ctx.fill();
+                });
+            }
+        };
+
+        // Main Architecture App Orchestrator State Manager
+        const Engine = {
+            activeLayer: 'main-menu',
+            lastFrameTime: 0,
+            fpsDisplay: null,
+            frameCount: 0,
+            fpsTimer: 0,
+            currentFps: 60,
+
+            init() {
+                BackgroundVFX.init();
+                this.fpsDisplay = document.getElementById('fps-display');
+                this.buildSongSelectionMenu();
+                this.updateOptionsColors();
+                
+                window.addEventListener('keydown', (e) => InputRouter.handleKeyDown(e));
+                window.addEventListener('keyup', (e) => InputRouter.handleKeyUp(e));
+                
+                requestAnimationFrame((t) => this.loop(t));
+            },
+
+            loop(timestamp) {
+                if (!this.lastFrameTime) this.lastFrameTime = timestamp;
+                let delta = timestamp - this.lastFrameTime;
+                
+                if (Config.fpsCap === "60" && delta < 16.5) {
+                    requestAnimationFrame((t) => this.loop(t));
+                    return;
+                }
+                this.lastFrameTime = timestamp;
+
+                this.frameCount++;
+                this.fpsTimer += delta;
+                if(this.fpsTimer >= 1000) {
+                    this.currentFps = this.frameCount;
+                    this.frameCount = 0;
+                    this.fpsTimer = 0;
+                    if (Config.showFps) this.fpsDisplay.innerText = `FPS: ${this.currentFps}`;
+                }
+
+                BackgroundVFX.render();
+
+                if (this.activeLayer === 'gameplay') {
+                    Gameplay.update(delta);
+                    Gameplay.render();
+                }
+
+                requestAnimationFrame((t) => this.loop(t));
+            },
+
+            switchLayer(layerId) {
+                document.querySelectorAll('.ui-layer').forEach(l => l.classList.add('hidden'));
+                document.getElementById('game-container').classList.add('hidden');
+
+                this.activeLayer = layerId;
+                if (layerId === 'main-menu') document.getElementById('layer-main-menu').classList.remove('hidden');
+                if (layerId === 'song-select') document.getElementById('layer-song-select').classList.remove('hidden');
+                if (layerId === 'options') document.getElementById('layer-options').classList.remove('hidden');
+                if (layerId === 'game-over') document.getElementById('layer-game-over').classList.remove('hidden');
+                if (layerId === 'results') document.getElementById('layer-results').classList.remove('hidden');
+                if (layerId === 'pause') document.getElementById('layer-pause').classList.remove('hidden');
+                
+                if (layerId === 'gameplay') {
+                    document.getElementById('game-container').classList.remove('hidden');
+                }
+            },
+
+            buildSongSelectionMenu() {
+                const container = document.getElementById('song-list-container');
+                container.innerHTML = "";
+                TRACK_DATABASE.forEach(track => {
+                    let card = document.createElement('div');
+                    card.className = "song-card";
+                    card.onclick = () => Gameplay.startSong(track);
+                    card.innerHTML = `
+                        <div>
+                            <div style="font-weight:700; font-size:1.1rem;">${track.title}</div>
+                            <div style="font-size:0.85rem; color:rgba(255,255,255,0.5);">${track.artist} | BPM: ${track.bpm}</div>
+                        </div>
+                        <div style="font-weight:900; color:var(--neon-magenta);">${track.difficulty}</div>
+                    `;
+                    container.appendChild(card);
+                });
+            },
+
+            updateOptions() {
+                Config.volume = document.getElementById('opt-volume').value / 100;
+                Config.scrollSpeed = parseFloat(document.getElementById('opt-scroll-speed').value);
+                Config.fpsCap = document.getElementById('opt-fps-cap').value;
+                Config.showFps = document.getElementById('opt-show-fps').value === "true";
+                Config.theme = document.getElementById('opt-theme-color').value;
+                
+                this.fpsDisplay.style.display = Config.showFps ? "block" : "none";
+                AudioSynth.setVolume(Config.volume);
+                this.updateOptionsColors();
+            },
+
+            updateOptionsColors() {
+                const root = document.documentElement;
+                if (Config.theme === "cyan-magenta") {
+                    root.style.setProperty('--glow-primary', 'var(--neon-cyan)');
+                    root.style.setProperty('--glow-secondary', 'var(--neon-magenta)');
+                } else if (Config.theme === "green-purple") {
+                    root.style.setProperty('--glow-primary', 'var(--neon-green)');
+                    root.style.setProperty('--glow-secondary', 'var(--neon-purple)');
+                } else if (Config.theme === "yellow-blue") {
+                    root.style.setProperty('--glow-primary', 'var(--neon-yellow)');
+                    root.style.setProperty('--glow-secondary', 'var(--neon-cyan)');
+                }
+            },
+
+            toggleFullscreen() {
+                if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen().catch(err => {});
+                } else {
+                    document.exitFullscreen();
+                }
+            }
+        };
+
+        // Real-Time Input Routing
+        const InputRouter = {
+            keyState: {},
+            
+            getLaneIndex(key) {
+                let lowerKey = key.toLowerCase();
+                for (let l = 0; l < Config.laneKeys.length; l++) {
+                    if (Config.laneKeys[l].includes(lowerKey)) return l;
+                }
+                return -1;
+            },
+
+            handleKeyDown(e) {
+                if(e.key === "Escape" && Engine.activeLayer === 'gameplay') {
+                    Gameplay.pauseSong();
+                    return;
+                }
+
+                if (this.keyState[e.key]) return;
+                this.keyState[e.key] = true;
+
+                if (Engine.activeLayer === 'gameplay') {
+                    let lane = this.getLaneIndex(e.key);
+                    if (lane !== -1) {
+                        Gameplay.registerHitInput(lane);
+                    }
+                }
+            },
+
+            handleKeyUp(e) {
+                this.keyState[e.key] = false;
+            }
+        };
+
+        // Complete Rhythm Engine Core Pipeline
+        const Gameplay = {
+            canvas: null,
+            ctx: null,
+            currentTrack: null,
+            lanesCount: 4,
+            laneWidth: 110, // Agrandado un poco para botones más grandes
+            hitZoneY: 0,
+            activeNotes: [],
+            vfxParticles: [],
+            
+            // Scorekeeping Database Metrics
+            score: 0,
+            combo: 0,
+            maxCombo: 0,
+            accuracy: 100,
+            processedNotesCount: 0,
+            health: 50,
+            perfects: 0,
+            greats: 0,
+            goods: 0,
+            misses: 0,
+            
+            judgementText: "",
+            judgementTimer: 0,
+            judgementColor: "#fff",
+            
+            laneFeedbackPulse: [0, 0, 0, 0],
+            isPaused: false,
+
+            initEngineCanvas() {
+                this.canvas = document.getElementById('viewport-canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.resizeViewport();
+                window.addEventListener('resize', () => this.resizeViewport());
+            },
+
+            resizeViewport() {
+                if(!this.canvas) return;
+                this.canvas.height = window.innerHeight;
+                this.canvas.width = this.lanesCount * this.laneWidth;
+                this.hitZoneY = this.canvas.height - 120;
+            },
+
+            startSong(track) {
+                if (!this.canvas) this.initEngineCanvas();
+                
+                this.currentTrack = track || this.currentTrack || TRACK_DATABASE[0];
+                this.isPaused = false;
+                
+                this.score = 0;
+                this.combo = 0;
+                this.maxCombo = 0;
+                this.accuracy = 100;
+                this.health = 60;
+                this.perfects = 0;
+                this.greats = 0;
+                this.goods = 0;
+                this.misses = 0;
+                this.processedNotesCount = 0;
+                this.judgementText = "";
+                this.vfxParticles = [];
+                BackgroundVFX.forcedHueOffset = 0;
+                
+                const beatDuration = 60 / this.currentTrack.bpm;
+                this.activeNotes = this.currentTrack.notes.map(n => {
+                    return {
+                        lane: n.lane,
+                        beat: n.beat,
+                        targetTime: n.beat * beatDuration,
+                        hit: false,
+                        missed: false
+                    };
+                });
+                
+                this.updateHudDisplays();
+                Engine.switchLayer('gameplay');
+                AudioSynth.playProceduralTrack(this.currentTrack);
+            },
+
+            pauseSong() {
+                this.isPaused = true;
+                Engine.switchLayer('pause');
+            },
+
+            resumeSong() {
+                this.isPaused = false;
+                Engine.switchLayer('gameplay');
+            },
+
+            restartSong() {
+                AudioSynth.stopProceduralTrack();
+                this.startSong(this.currentTrack);
+            },
+
+            exitToMenu() {
+                AudioSynth.stopProceduralTrack();
+                Engine.switchLayer('main-menu');
+            },
+
+            update(delta) {
+                if (this.isPaused) return;
+
+                let currentTime = AudioSynth.getCurrentTrackTime();
+
+                this.activeNotes.forEach(note => {
+                    if (!note.hit && !note.missed && currentTime > note.targetTime + 0.16) {
+                        note.missed = true;
+                        this.registerJudgement("MISS");
+                    }
+                });
+
+                for(let i=0; i<this.lanesCount; i++) {
+                    if(this.laneFeedbackPulse[i] > 0) this.laneFeedbackPulse[i] -= delta * 0.005;
+                }
+
+                if(this.judgementTimer > 0) this.judgementTimer -= delta;
+
+                this.vfxParticles.forEach((p, idx) => {
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.alpha -= delta * 0.002;
+                    if(p.alpha <= 0) this.vfxParticles.splice(idx, 1);
+                });
+
+                if(currentTime > this.currentTrack.length && this.activeNotes.filter(n => !n.hit && !n.missed).length === 0) {
+                    this.evalResultsAndShow();
+                }
+            },
+
+            registerHitInput(lane) {
+                this.laneFeedbackPulse[lane] = 1.0;
+                let currentTime = AudioSynth.getCurrentTrackTime();
+                let candidate = this.activeNotes.find(n => n.lane === lane && !n.hit && !n.missed);
+
+                if (candidate) {
+                    let diff = Math.abs(currentTime - candidate.targetTime);
+                    
+                    if (diff <= 0.045) {
+                        candidate.hit = true;
+                        this.registerJudgement("PERFECT");
+                        this.spawnHitParticles(lane, varColors().primary);
+                        AudioSynth.playHitSound();
+                    } else if (diff <= 0.090) {
+                        candidate.hit = true;
+                        this.registerJudgement("GREAT");
+                        this.spawnHitParticles(lane, varColors().secondary);
+                        AudioSynth.playHitSound();
+                    } else if (diff <= 0.140) {
+                        candidate.hit = true;
+                        this.registerJudgement("GOOD");
+                        this.spawnHitParticles(lane, "#fff");
+                        AudioSynth.playHitSound();
+                    } else if (diff <= 0.180) {
+                        candidate.missed = true;
+                        this.registerJudgement("MISS");
+                    }
+                }
+            },
+
+            registerJudgement(type) {
+                this.processedNotesCount++;
+                
+                if (type === "PERFECT" || type === "GREAT" || type === "GOOD") {
+                    this.combo++;
+                    this.health = Math.min(100, this.health + 3);
+                    
+                    if (type === "PERFECT") { this.score += 1000; this.perfects++; this.judgementText = "PERFECT"; this.judgementColor = "#00f3ff"; }
+                    if (type === "GREAT") { this.score += 750; this.greats++; this.judgementText = "GREAT"; this.judgementColor = "#00ff66"; }
+                    if (type === "GOOD") { this.score += 400; this.goods++; this.judgementText = "GOOD"; this.judgementColor = "#ffe600"; }
+                    
+                    if (this.combo > 0 && this.combo % 10 === 0) {
+                        BackgroundVFX.triggerColorMutation();
+                    }
+                } else if (type === "MISS") {
+                    this.combo = 0;
+                    this.misses++;
+                    this.health -= 12;
+                    this.judgementText = "MISS";
+                    this.judgementColor = "#ff0055";
+                    AudioSynth.playMissSound();
+                    
+                    document.getElementById('viewport-canvas').classList.add('shake-hit');
+                    setTimeout(() => {
+                        document.getElementById('viewport-canvas').classList.remove('shake-hit');
+                    }, 150);
+                }
+
+                if(this.combo > this.maxCombo) this.maxCombo = this.combo;
+
+                let totalPossiblePoints = this.processedNotesCount * 1000;
+                let actualPoints = (this.perfects * 1000) + (this.greats * 750) + (this.goods * 400);
+                this.accuracy = totalPossiblePoints > 0 ? (actualPoints / totalPossiblePoints) * 100 : 100;
+
+                this.judgementTimer = 450;
+                this.updateHudDisplays();
+
+                if (this.health <= 0) {
+                    this.health = 0;
+                    this.triggerGameOver();
+                }
+            },
+
+            spawnHitParticles(lane, color) {
+                let startX = lane * this.laneWidth + (this.laneWidth / 2);
+                let startY = this.hitZoneY;
+                for(let i=0; i<15; i++) {
+                    this.vfxParticles.push({
+                        x: startX,
+                        y: startY,
+                        vx: (Math.random() - 0.5) * 5,
+                        vy: (Math.random() - 0.5) * 5,
+                        radius: Math.random() * 4 + 2,
+                        alpha: 1.0,
+                        color: color
+                    });
+                }
+            },
+
+            updateHudDisplays() {
+                document.getElementById('hud-score').innerText = String(this.score).padStart(8, '0');
+                document.getElementById('hud-accuracy').innerText = this.accuracy.toFixed(2) + "%";
+                document.getElementById('hud-combo').innerText = this.combo;
+                document.getElementById('hud-hp-fill').style.width = this.health + "%";
+            },
+
+            triggerGameOver() {
+                AudioSynth.stopProceduralTrack();
+                this.isPaused = true;
+                Engine.switchLayer('game-over');
+            },
+
+            evalResultsAndShow() {
+                AudioSynth.stopProceduralTrack();
+                this.isPaused = true;
+
+                let rank = "D";
+                if(this.accuracy >= 98.5) rank = "S+";
+                else if(this.accuracy >= 94) rank = "S";
+                else if(this.accuracy >= 88) rank = "A";
+                else if(this.accuracy >= 78) rank = "B";
+                else if(this.accuracy >= 65) rank = "C";
+
+                document.getElementById('res-rank').innerText = rank;
+                document.getElementById('res-score').innerText = this.score;
+                document.getElementById('res-acc').innerText = this.accuracy.toFixed(2) + "%";
+                document.getElementById('res-maxcombo').innerText = this.maxCombo;
+                document.getElementById('res-perfect').innerText = this.perfects;
+                document.getElementById('res-great').innerText = this.greats;
+                document.getElementById('res-good').innerText = this.goods;
+                document.getElementById('res-miss').innerText = this.misses;
+
+                let badge = document.getElementById('res-rank');
+                if(rank.startsWith("S")) badge.style.color = "var(--neon-cyan)";
+                else if(rank === "A") badge.style.color = "var(--neon-green)";
+                else if(rank === "B") badge.style.color = "var(--neon-yellow)";
+                else badge.style.color = "var(--neon-magenta)";
+
+                Engine.switchLayer('results');
+            },
+
+            render() {
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                let currentTime = AudioSynth.getCurrentTrackTime();
+                let themeColors = varColors();
+
+                // Receptores / Botones físicos de juego mapeados en el orden pedido:
+                // Carril 0 = Izquierda (←), Carril 1 = Arriba (↑), Carril 2 = Abajo (↓), Carril 3 = Derecha (→)
+                const laneArrows = ["←", "↑", "↓", "→"];
+
+                // Draw Track Lanes
+                for (let i = 0; i <= this.lanesCount; i++) {
+                    let posX = i * this.laneWidth;
+                    this.ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+                    this.ctx.lineWidth = 2;
+                    this.ctx.beginPath();
+                    this.ctx.moveTo(posX, 0);
+                    this.ctx.lineTo(posX, this.canvas.height);
+                    this.ctx.stroke();
+                }
+
+                // Render Flash feedback
+                for (let i = 0; i < this.lanesCount; i++) {
+                    if (this.laneFeedbackPulse[i] > 0) {
+                        let gradient = this.ctx.createLinearGradient(0, this.hitZoneY, 0, this.hitZoneY - 180);
+                        gradient.addColorStop(0, `rgba(${hexToRgb(themeColors.primary)}, ${this.laneFeedbackPulse[i] * 0.25})`);
+                        gradient.addColorStop(1, 'rgba(0,0,0,0)');
+                        this.ctx.fillStyle = gradient;
+                        this.ctx.fillRect(i * this.laneWidth, this.hitZoneY - 180, this.laneWidth, 180);
+                    }
+                }
+
+                // Render Receptors (Agrandados de 26px de radio a 32px)
+                for (let i = 0; i < this.lanesCount; i++) {
+                    let centerX = i * this.laneWidth + (this.laneWidth / 2);
+                    
+                    this.ctx.save();
+                    this.ctx.shadowBlur = this.laneFeedbackPulse[i] > 0 ? 25 : 8;
+                    this.ctx.shadowColor = themeColors.primary;
+                    this.ctx.strokeStyle = this.laneFeedbackPulse[i] > 0 ? themeColors.primary : "rgba(255,255,255,0.3)";
+                    this.ctx.lineWidth = this.laneFeedbackPulse[i] > 0 ? 5 : 2.5;
+                    
+                    this.ctx.beginPath();
+                    this.ctx.arc(centerX, this.hitZoneY, 32, 0, Math.PI * 2);
+                    this.ctx.stroke();
+                    this.ctx.restore();
+
+                    this.ctx.fillStyle = this.laneFeedbackPulse[i] > 0 ? "#fff" : "rgba(255,255,255,0.5)";
+                    this.ctx.font = "bold 28px var(--font-engine)"; // Texto de flecha ligeramente más grande
+                    this.ctx.textAlign = "center";
+                    this.ctx.textBaseline = "middle";
+                    this.ctx.fillText(laneArrows[i], centerX, this.hitZoneY);
+                }
+
+                // Render Falling Notes Pipeline (Agrandadas de 22px a 27px)
+                let speedFactor = Config.scrollSpeed * 0.08;
+
+                this.activeNotes.forEach(note => {
+                    if (note.hit || note.missed) return;
+
+                    let timeDiffInMs = (note.targetTime - currentTime) * 1000;
+                    let noteY = this.hitZoneY - (timeDiffInMs * speedFactor);
+
+                    if (noteY > -50 && noteY < this.canvas.height + 50) {
+                        let noteX = note.lane * this.laneWidth + (this.laneWidth / 2);
+                        
+                        this.ctx.save();
+                        this.ctx.shadowBlur = 14;
+                        this.ctx.shadowColor = note.lane % 2 === 0 ? themeColors.primary : themeColors.secondary;
+                        this.ctx.fillStyle = note.lane % 2 === 0 ? themeColors.primary : themeColors.secondary;
+                        
+                        // Círculo exterior de la nota que cae
+                        this.ctx.beginPath();
+                        this.ctx.arc(noteX, noteY, 27, 0, Math.PI * 2);
+                        this.ctx.fill();
+                        
+                        // Núcleo blanco interno
+                        this.ctx.fillStyle = "#ffffff";
+                        this.ctx.beginPath();
+                        this.ctx.arc(noteX, noteY, 10, 0, Math.PI * 2);
+                        this.ctx.fill();
+
+                        // Ícono direccional idéntico dentro de la nota para máxima legibilidad visual
+                        this.ctx.fillStyle = "rgba(0,0,0,0.6)";
+                        this.ctx.font = "bold 16px var(--font-engine)";
+                        this.ctx.textAlign = "center";
+                        this.ctx.textBaseline = "middle";
+                        this.ctx.fillText(laneArrows[note.lane], noteX, noteY);
+
+                        this.ctx.restore();
+                    }
+                });
+
+                // Render Vector Particles
+                this.vfxParticles.forEach(p => {
+                    this.ctx.save();
+                    this.ctx.globalAlpha = p.alpha;
+                    this.ctx.fillStyle = p.color;
+                    this.ctx.beginPath();
+                    this.ctx.arc(p.x, p.y, p.radius, 0, Math.PI*2);
+                    this.ctx.fill();
+                    this.ctx.restore();
+                });
+
+                // Render Judgement Text
+                if(this.judgementTimer > 0) {
+                    this.ctx.save();
+                    let alphaScale = Math.min(1.0, this.judgementTimer / 100);
+                    this.ctx.globalAlpha = alphaScale;
+                    this.ctx.font = "italic bold 32px var(--font-engine)";
+                    this.ctx.fillStyle = this.judgementColor;
+                    this.ctx.textAlign = "center";
+                    this.ctx.shadowBlur = 15;
+                    this.ctx.shadowColor = this.judgementColor;
+                    this.ctx.fillText(this.judgementText, this.canvas.width / 2, this.canvas.height / 2 - 30);
+                    this.ctx.restore();
+                }
+            }
+        };
+
+        // Helpers
+        function varColors() {
+            const styles = getComputedStyle(document.documentElement);
+            return {
+                primary: styles.getPropertyValue('--glow-primary').trim(),
+                secondary: styles.getPropertyValue('--glow-secondary').trim()
+            };
+        }
+
+        function hexToRgb(hex) {
+            if(hex === "#00f3ff") return "0, 243, 255";
+            if(hex === "#ff0055") return "255, 0, 85";
+            if(hex === "#00ff66") return "0, 255, 102";
+            if(hex === "#b026ff") return "176, 38, 255";
+            if(hex === "#ffe600") return "255, 230, 0";
+            return "255, 255, 255";
+        }
+
+        window.onload = () => Engine.init();
+    </script>
+</body>
+</html>
